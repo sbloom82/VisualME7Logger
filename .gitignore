@@ -141,10 +141,10 @@ UpgradeLog*.XML
 UpgradeLog*.htm
 
 # vim
+.*.swp
 *.txt~
-*.swp
 *.swo
- 
+
 # svn
 .svn
 
@@ -195,6 +195,9 @@ $RECYCLE.BIN/
 # Rider
 .idea/
 
+# Cursor
+.cursor/
+
 # Output folder used by Webpack or other FE stuff
 **/node_modules/*
 **/wwwroot/*
@@ -202,3 +205,5 @@ $RECYCLE.BIN/
 #####
 # End of core ignore list, below put you custom 'per project' settings (patterns or path)
 #####
+
+publish/

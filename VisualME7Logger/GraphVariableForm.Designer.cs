@@ -273,7 +273,7 @@
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.Name = "GraphVariableForm";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            this.Text = "ME7Logger Graph Options";
+            this.Text = "Graph Options";
             ((System.ComponentModel.ISupportInitialize)(this.nudGraphVariableThickness)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.nudGraphVariableMax)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.nudGraphVariableMin)).EndInit();

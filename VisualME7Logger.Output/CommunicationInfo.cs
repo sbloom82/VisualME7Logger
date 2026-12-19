@@ -1,67 +1,22 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace VisualME7Logger.Common
 {
     public class CommunicationInfo
     {
-        private string connect;
-        public string Connect { get { return connect; } internal set { connect = value; connectBytes = null; } }
+        public string Connect { get; internal set; }
         private List<string> connectPossibleValues = new List<string>();
         public IEnumerable<string> ConnectPossibleValues { get { return connectPossibleValues; } }
-        byte[] connectBytes = null;
-        public byte[] ConnectBytes
-        {
-            get
-            {
-                if (connectBytes == null)
-                {
-                    connectBytes = GetBytes(string.Format("Connect      = {0}", Connect.PadRight(13)));
-                }
-                return connectBytes;
-            }
-        }
 
-        private string communicate;
-        public string Communicate { get { return communicate; } internal set { communicate = value; communicateBytes = null; } }
+        public string Communicate { get; internal set; }
         private List<string> communicatePossibleValues = new List<string>();
         public IEnumerable<string> CommunicatePossibleValues { get { return communicatePossibleValues; } }
-        byte[] communicateBytes;
-        public byte[] CommunicateBytes
-        {
-            get
-            {
-                if (communicateBytes == null)
-                {
-                    communicateBytes = GetBytes(string.Format("Communicate  = {0}", Communicate.PadRight(13)));
-                }
-                return communicateBytes;
-            }
-        }
 
-        private string logSpeed;
-        public string LogSpeed { get { return logSpeed; } internal set { logSpeed = value; logSpeedBytes = null; } }
+        public string LogSpeed { get; internal set; }
         private List<string> logSpeedPossibleValues = new List<string>();
         public IEnumerable<string> LogSpeedPossibleValues { get { return logSpeedPossibleValues; } }
-        byte[] logSpeedBytes;
-        public byte[] LogSpeedBytes
-        {
-            get
-            {
-                if (logSpeedBytes == null)
-                {
-                    logSpeedBytes = GetBytes(string.Format("LogSpeed     = {0}", LogSpeed.PadRight(13)));
-                }
-                return logSpeedBytes;
-            }
-        }
-
-        static byte[] GetBytes(string str)
-        {
-            return Encoding.ASCII.GetBytes(str);
-        }
 
         public short SamplesPerSecond { get; private set; }
         public DateTime LogStarted { get; private set; }
@@ -84,11 +39,7 @@ namespace VisualME7Logger.Common
                 {
                     parts[0] = parts[0].Trim();
                     parts[1] = parts[1].Trim();
-                    if (parts[0] == "Log packet size")
-                    {
-
-                    }
-                    else if (parts[0] == "Logging with")
+                    if (parts[0] == "Logging with")
                     {
                         try
                         {

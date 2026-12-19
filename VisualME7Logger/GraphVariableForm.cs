@@ -1,10 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
+using System;
 using System.Drawing;
-using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 using System.Windows.Forms.DataVisualization.Charting;
 
@@ -19,7 +14,22 @@ namespace VisualME7Logger
             this.cmbGraphVariableStyle.DataSource = Enum.GetValues(typeof(ChartDashStyle));
             this.GraphVariable = variable;
             this.LoadVariable();
-            this.SwitchUI();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            const int pad = 12;
+            int right = 0;
+            int bottom = 0;
+            foreach (Control control in this.Controls)
+            {
+                right = Math.Max(right, control.Right);
+                bottom = Math.Max(bottom, control.Bottom);
+            }
+            this.ClientSize = new Size(
+                Math.Max(this.ClientSize.Width, right + pad),
+                Math.Max(this.ClientSize.Height, bottom + pad));
         }
 
         private void LoadVariable()
@@ -46,9 +56,6 @@ namespace VisualME7Logger
             GraphVariable.LineStyle = (ChartDashStyle)cmbGraphVariableStyle.SelectedItem;
             GraphVariable.ShowAxis = chkShowAxis.Checked;
         }
-
-        private void SwitchUI()
-        { }
 
         private void btnOk_Click(object sender, EventArgs e)
         {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -18,6 +18,20 @@ namespace VisualME7Logger
             this.Options = options;
             this.LoadOptions();
             this.SwitchUI();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            const int pad = 8;
+            int right = Math.Max(this.btnOk.Right, this.btnCancel.Right) + pad;
+            int bottom = Math.Max(this.btnOk.Bottom, this.btnCancel.Bottom) + pad;
+            if (this.ClientSize.Width < right || this.ClientSize.Height < bottom)
+            {
+                this.ClientSize = new Size(
+                    Math.Max(this.ClientSize.Width, right),
+                    Math.Max(this.ClientSize.Height, bottom));
+            }
         }
 
         private void LoadOptions()
@@ -50,7 +64,7 @@ namespace VisualME7Logger
             txtLogFilePath.Text = Options.LogFile;
 
             chkWriteOutputToFile.Checked = Options.WriteOutputFile;
-            
+
             chkDisableRealTimeDisplay.Checked = !Options.RealTimeOutput;
             chkTailLogWithME7L.Checked = Options.TailLogFileWithVME7L;
         }
@@ -114,7 +128,7 @@ namespace VisualME7Logger
             this.txtCOMPort.Enabled = radCommCOMPort.Checked;
             this.chkFTDILocation.Enabled =
                 this.chkFTDIDesc.Enabled =
-                this.chkFTDISerial.Enabled = 
+                this.chkFTDISerial.Enabled =
                 this.txtFTDIInfo.Enabled = radFTDI.Checked;
             this.cmbBaudRate.Enabled = this.chkOverrideBaudRate.Checked;
             this.nudSampleRate.Enabled = this.chkOverrideSampleRate.Checked;
@@ -122,12 +136,12 @@ namespace VisualME7Logger
             this.gpOther.Enabled =
                 this.gbTroubleshooting.Enabled =
                 this.chkWriteToLog.Enabled =
-                this.chkUseDefaultLogFile.Enabled = 
+                this.chkUseDefaultLogFile.Enabled =
                 this.chkOverrideBaudRate.Enabled = !this.radLogFile.Checked;
             this.chkTailLogWithME7L.Enabled = !this.chkUseDefaultLogFile.Checked;
-     
+
         }
-               
+
         private void chkFTDISerial_CheckedChanged(object sender, EventArgs e)
         {
             if (chkFTDISerial.Checked)
@@ -198,7 +212,7 @@ namespace VisualME7Logger
         private void radLogFile_CheckedChanged(object sender, EventArgs e)
         {
             SwitchUI();
-        }  
+        }
 
         private void btnChooseLogPath_Click(object sender, EventArgs e)
         {
@@ -206,7 +220,7 @@ namespace VisualME7Logger
             if (radLogFile.Checked)
             {
                 dialog = new OpenFileDialog();
-                dialog.Title = "Open a log file"; 
+                dialog.Title = "Open a log file";
             }
             else
             {
@@ -220,10 +234,10 @@ namespace VisualME7Logger
             dialog.DefaultExt = ".csv";
             dialog.InitialDirectory =
                     string.IsNullOrWhiteSpace(txtLogFilePath.Text) ?
-                    System.IO.Path.Combine(Program.ME7LoggerDirectory, "logs") :
+                    VisualME7Logger.Output.AppPaths.LogsDir :
                     System.IO.Path.GetDirectoryName(txtLogFilePath.Text);
             dialog.FileName = System.IO.Path.GetFileName(txtLogFilePath.Text);
-            
+
             if (dialog.ShowDialog(this) == System.Windows.Forms.DialogResult.OK)
             {
                 this.txtLogFilePath.Text = dialog.FileName;

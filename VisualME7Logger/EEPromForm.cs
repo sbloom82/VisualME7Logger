@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -12,6 +12,7 @@ namespace VisualME7Logger
 {
     public partial class EEPromForm : Form
     {
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public VisualME7Logger.Output.EEProm EEProm { get; set; }
         public EEPromForm(VisualME7Logger.Output.EEProm eeProm)
         {
@@ -50,7 +51,7 @@ namespace VisualME7Logger
             OpenFileDialog ofd = new OpenFileDialog();
             ofd.InitialDirectory =
                 string.IsNullOrWhiteSpace(txtAppPath.Text) ?
-                Program.ME7LoggerDirectory :
+                VisualME7Logger.Output.AppPaths.InstallDir :
                 System.IO.Path.GetDirectoryName(txtAppPath.Text);
             ofd.FileName = System.IO.Path.GetFileName(txtAppPath.Text);
             ofd.Title = "Select the path of the eeprom application";
@@ -65,7 +66,7 @@ namespace VisualME7Logger
             OpenFileDialog ofd = new OpenFileDialog();
             ofd.InitialDirectory =
                 string.IsNullOrWhiteSpace(txtBinPath.Text) ?
-                System.IO.Path.Combine(Program.ME7LoggerDirectory, "images") :
+                VisualME7Logger.Output.AppPaths.ImagesDir :
                 System.IO.Path.GetDirectoryName(txtBinPath.Text);
             ofd.FileName = System.IO.Path.GetFileName(txtBinPath.Text);
             ofd.Title = "Select the bin/save path";
@@ -148,13 +149,13 @@ namespace VisualME7Logger
         private void btnWrite_Click(object sender, EventArgs e)
         {
             this.txtOutput.Text = "";
-            if(DialogResult.OK == 
+            if(DialogResult.OK ==
                 MessageBox.Show(
-                    this, 
+                    this,
                     string.Format("This will write the contents of {0} to the EEProm.  Please verify that you have corrected checksums in the file before proceeding",txtBinPath.Text),
-                    "CAUTION",  
+                    "CAUTION",
                     MessageBoxButtons.OKCancel,
-                    MessageBoxIcon.Exclamation, 
+                    MessageBoxIcon.Exclamation,
                     MessageBoxDefaultButton.Button2))
             {
                 MessageBox.Show("Bootmode required.  Ground pin 24 on eeprom chip for 5 seconds while powering up ecu before proceeding");
@@ -163,7 +164,7 @@ namespace VisualME7Logger
             }
         }
 
-        
+
 
         private void txtAppPath_TextChanged(object sender, EventArgs e)
         {
@@ -183,7 +184,7 @@ namespace VisualME7Logger
         private void cmbBaudrate_SelectedIndexChanged(object sender, EventArgs e)
         {
             EEProm.Baudrate = cmbBaudrate.SelectedIndex <= 0 ? "" : cmbBaudrate.Text;
-        }        
+        }
 
         private void btnSaveToFile_Click(object sender, EventArgs e)
         {
@@ -225,7 +226,7 @@ namespace VisualME7Logger
             SaveFileDialog ofd = new SaveFileDialog();
             ofd.InitialDirectory =
                 string.IsNullOrWhiteSpace(txtBinPath.Text) ?
-                System.IO.Path.Combine(Program.ME7LoggerDirectory, "images") :
+                VisualME7Logger.Output.AppPaths.ImagesDir :
                 System.IO.Path.GetDirectoryName(txtBinPath.Text);
             ofd.FileName = System.IO.Path.GetFileName(txtBinPath.Text);
             ofd.Title = "Save As";
