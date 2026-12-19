@@ -1,5 +1,5 @@
 # git-cliff configuration (https://git-cliff.org/docs/configuration).
-# Release process: README "Releases".
+# Release process: docs/BUILDING.md "Releases".
 
 [changelog]
 # group_by(group) gives the sections, group_by(message) dedups. #N links are built in the

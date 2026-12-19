@@ -192,11 +192,14 @@ $RECYCLE.BIN/
 *.vc.vc.opendb
 *.vc.db
 
+# Cursor
+.cursor/
+
 # Rider
 .idea/
 
-# Cursor
-.cursor/
+# VSCode
+.vscode/
 
 # Output folder used by Webpack or other FE stuff
 **/node_modules/*
