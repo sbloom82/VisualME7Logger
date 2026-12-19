@@ -1,0 +1,68 @@
+# git-cliff configuration (https://git-cliff.org/docs/configuration).
+# Release process: README "Releases".
+
+[changelog]
+# group_by(group) gives the sections, group_by(message) dedups. #N links are built in the
+# template from remote_url() (GITHUB_REPO in CI), so no repo URL is hardcoded here.
+# For explicit RC ranges (prev-rc..tag), previous.version is still the last stable tag
+# (tag_pattern). release.yml replaces the first line in CI.
+body = """
+## What's Changed
+
+{%- if version %} in {{ version | trim_start_matches(pat="v") }}{%- else %} (since {{ previous.version | default(value="initial") }}){%- endif -%}
+{%- for group, group_commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for msg, dupes in group_commits | group_by(attribute="message") -%}
+  {%- set commit = dupes | first -%}
+  {%- if commit.remote.pr_title -%}
+    {%- set commit_message = commit.remote.pr_title -%}
+  {%- else -%}
+    {%- set commit_message = commit.message -%}
+  {%- endif %}
+  * {{ commit_message | split(pat="\n") | first | trim | replace_regex(from="(^|[^\\[])#([0-9]+)", to=["$1[#$2](", self::remote_url(), "/issues/$2)"] | join(sep="")) }}\
+    {%- if commit.remote.username %} by @{{ commit.remote.username }}{% endif -%}
+    {%- if commit.remote.pr_number %} in [#{{ commit.remote.pr_number }}]({{ self::remote_url() }}/pull/{{ commit.remote.pr_number }}){% endif %}
+{%- endfor -%}
+{% raw %}
+{% endraw -%}
+{%- endfor -%}
+
+{% if version %}
+    {% if previous.version %}
+      **Full Changelog**: {{ self::remote_url() }}/compare/{{ previous.version }}...{{ version }}
+    {% endif %}
+{% else -%}
+  {% raw %}\n{% endraw %}
+{% endif %}
+
+{%- macro remote_url() -%}
+  https://github.com/{{ remote.github.owner }}/{{ remote.github.repo }}
+{%- endmacro -%}
+"""
+trim = true
+
+[git]
+# Explicit parsers assign groups. conventional_commits default groups lack the order prefix.
+conventional_commits = false
+filter_unconventional = false
+split_commits = false
+# First match wins. chore(deps) sits above the generic chore rule, and Dependabot merges
+# above the merge skip. ".*" stays last.
+commit_parsers = [
+  { message = "(?i)^(feat|add)", group = "<!-- 00 -->Features" },
+  { message = "(?i)^fix", group = "<!-- 01 -->Bug Fixes" },
+  { message = "(?i)^docs?", group = "<!-- 02 -->Documentation" },
+  { message = "(?i)^refactor", group = "<!-- 03 -->Refactor" },
+  { message = "(?i)^chore\\(deps\\)", group = "<!-- 05 -->Dependencies" },
+  { message = "(?i)^(chore|ci|cosmetic|style|ui)", group = "<!-- 04 -->Chore" },
+  { message = "(?i)^deps", group = "<!-- 05 -->Dependencies" },
+  { message = "^Bump", group = "<!-- 05 -->Dependencies" },
+  { message = "^Merge pull request.*dependabot", group = "<!-- 05 -->Dependencies" },
+  { message = "(?i)^Merge ", skip = true },
+  { message = ".*", group = "<!-- 06 -->Other" },
+]
+filter_commits = false
+sort_commits = "newest"
+# Stable date tags only (v2026.12.18.0). RC tags (v2026.12.18.0-rc1) are ignored.
+# -l: changelog for latest stable (since previous stable). For RC use explicit range.
+tag_pattern = "^v[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[0-9]+$"

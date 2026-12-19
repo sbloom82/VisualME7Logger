@@ -1,0 +1,181 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build (e.g., v2026.12.18.0 or v2026.12.18.0-rc1)'
+        required: true
+
+# Creating/deleting a GitHub release and uploading assets need contents: write.
+# git-cliff may call the GitHub API for PR titles (CI is not --offline).
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      prev_tag: ${{ steps.release.outputs.prev_tag }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+        fetch-depth: 0
+
+    - name: Determine tag and release type
+      id: release
+      shell: bash
+      run: |
+        if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          tag="${{ inputs.tag }}"
+        elif [ "${{ github.event_name }}" = "push" ]; then
+          tag="${{ github.ref_name }}"
+        else
+          tag=$(git describe --tags --exact-match HEAD 2>/dev/null)
+          if [ -z "$tag" ]; then
+            echo "Error: Could not determine tag from ref: ${{ github.ref }}"
+            exit 1
+          fi
+        fi
+
+        if echo "$tag" | grep -qE -- '-[a-zA-Z0-9]+'; then
+          isPrerelease="true"
+        else
+          isPrerelease="false"
+        fi
+
+        prev_tag=$(git describe --tags --match 'v[0-9]*' --abbrev=0 "${tag}^" 2>/dev/null || true)
+        if [ -z "$prev_tag" ]; then
+          echo "Error: Could not find previous tag before $tag"
+          exit 1
+        fi
+
+        echo "tag=$tag" >> $GITHUB_OUTPUT
+        echo "prerelease=$isPrerelease" >> $GITHUB_OUTPUT
+        echo "prev_tag=$prev_tag" >> $GITHUB_OUTPUT
+        echo "Building for tag: $tag (prerelease: $isPrerelease, previous: $prev_tag)"
+
+  windows-msi:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ needs.prepare.outputs.tag }}
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Build Release
+      run: make release
+      shell: bash
+
+    - name: Build installer
+      env:
+        # NEVER export VERSION, the SDK will use it (incorrectly), expecting a sanitized version like "1.2.3.4"
+        FULL_VERSION: ${{ needs.prepare.outputs.tag }}
+      run: make installer
+      shell: bash
+
+    - name: Upload MSI artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: windows-msi
+        path: Installer/bin/Release/VisualME7Logger-*.msi
+        if-no-files-found: error
+
+  publish-release:
+    needs: [prepare, windows-msi]
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ needs.prepare.outputs.tag }}
+        fetch-depth: 0
+
+    - name: Download release assets
+      uses: actions/download-artifact@v8
+      with:
+        path: release-assets
+        merge-multiple: true
+
+    - name: Install git-cliff
+      uses: taiki-e/install-action@v2
+      with:
+        tool: git-cliff
+
+    - name: Generate release notes
+      id: release_notes
+      shell: bash
+      env:
+        GITHUB_REPO: ${{ github.repository }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        tag: ${{ needs.prepare.outputs.tag }}
+        prev_tag: ${{ needs.prepare.outputs.prev_tag }}
+        prerelease: ${{ needs.prepare.outputs.prerelease }}
+      run: |
+        set -euo pipefail
+        msiName=$(basename "$(ls release-assets/VisualME7Logger-*.msi | head -1)")
+        msiUrl="https://github.com/${{ github.repository }}/releases/download/${tag}/${msiName}"
+
+        if [ "$prerelease" = "true" ]; then
+          cliffBody=$(git cliff "$prev_tag..$tag")
+          releaseBody="## What's Changed (since ${prev_tag})"
+          releaseBody="${releaseBody}"$'\n'"$(echo "$cliffBody" | tail -n +2 | sed "s|^\*\*Full Changelog\*\*:.*|**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${prev_tag}...${tag}|")"
+        else
+          releaseBody=$(git cliff -l)
+        fi
+
+        if [ -z "$releaseBody" ]; then
+          releaseBody="## What's Changed"$'\n'$'\n'"Release ${tag}"
+        fi
+
+        releaseBody="${releaseBody}"$'\n'$'\n'"## Downloads"$'\n'
+        releaseBody="${releaseBody}"$'\n'"- [Download Installer](${msiUrl}) (${msiName})"$'\n'
+        releaseBody="${releaseBody}"$'\n'"Requires the [.NET 10 Desktop Runtime (x64)](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe). The SDK, console runtime, ASP.NET runtime, and .NET 8 Desktop runtime are not sufficient."
+
+        {
+          echo "body<<EOF"
+          echo "$releaseBody"
+          echo "EOF"
+        } >> $GITHUB_OUTPUT
+
+    - name: Remove existing GitHub release (re-tag / re-run)
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        tag="${{ needs.prepare.outputs.tag }}"
+        # Deleting/recreating a tag leaves the old release object; create then fails with already_exists.
+        release_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate \
+          --jq ".[] | select(.tag_name==\"${tag}\") | .id" | head -1)
+        if [ -n "$release_id" ]; then
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}"
+          echo "Deleted existing release for ${tag} (id ${release_id})"
+        else
+          echo "No existing release for ${tag}"
+        fi
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v3
+      with:
+        files: release-assets/*
+        tag_name: ${{ needs.prepare.outputs.tag }}
+        prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+        draft: false
+        body: ${{ steps.release_notes.outputs.body }}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

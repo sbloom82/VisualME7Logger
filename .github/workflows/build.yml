@@ -31,3 +31,31 @@ jobs:
     - name: Build
       run: cmd /c build.bat
       shell: cmd
+
+  installer:
+    runs-on: windows-latest
+    # PRs (including synchronize / force-push) and pushes to the default branch.
+    # Not tags: v* MSI is release.yml only.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Build installer
+      run: make installer
+      shell: bash
+
+    - name: Upload MSI artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: VisualME7Logger-installer
+        path: Installer/bin/Release/VisualME7Logger-*.msi
+        retention-days: 14
