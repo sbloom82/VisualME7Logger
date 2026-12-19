@@ -1,6 +1,5 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using VisualME7Logger.Common;
 using System.IO;
@@ -36,7 +35,7 @@ namespace VisualME7Logger.Configuration
 
             try
             {
-                using (StreamReader sr = new StreamReader(this.FilePath, Encoding.UTF7))
+                using (StreamReader sr = new StreamReader(this.FilePath, Encoding.Latin1))
                 {
                     string line;
                     while ((line = sr.ReadLine()) != null)
@@ -98,87 +97,94 @@ namespace VisualME7Logger.Configuration
 
         public void UpdateCommunicationInfo(string connect, string communicate, string logSpeed)
         {
-            bool communicateUpdated = false;
+            string text = File.ReadAllText(this.FilePath, Encoding.Latin1);
+            string newline = text.Contains("\r\n") ? "\r\n" : "\n";
+            string[] lines = text.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
+            bool inComm = false;
             bool connectUpdated = false;
+            bool communicateUpdated = false;
             bool logSpeedUpdated = false;
 
-            byte[] bytes;
-            using (FileStream reader = new FileStream(this.FilePath, FileMode.Open))
+            for (int i = 0; i < lines.Length; ++i)
             {
-                bytes = new byte[(int)reader.Length];
-                reader.Read(bytes, 0, (int)reader.Length);
-            }
-
-            byte[] writeBytes = new byte[bytes.Length];
-            Array.Copy(bytes, writeBytes, bytes.Length);
-
-            for (int i = 0; i < bytes.Length; ++i)
-            {
-                byte[] compare = new byte[28];
-                for (int j = 0; j < compare.Length; ++j)
+                string line = lines[i];
+                if (line == "[Communication]")
                 {
-                    if (bytes.Length > i + j)
-                    {
-                        compare[j] = bytes[i + j];
-                    }
+                    inComm = true;
+                    continue;
                 }
-
-                if (ArraysEqual(compare, this.CommunicationInfo.ConnectBytes))
+                if (inComm && line.StartsWith("["))
                 {
-                    this.CommunicationInfo.Connect = connect;
-                    Array.Copy(this.CommunicationInfo.ConnectBytes, 0, writeBytes, i, this.CommunicationInfo.ConnectBytes.Length);
-                    connectUpdated = true;   
-                }
-                else if (ArraysEqual(compare, this.CommunicationInfo.CommunicateBytes))
-                {
-                    this.CommunicationInfo.Communicate = communicate;
-                    Array.Copy(this.CommunicationInfo.CommunicateBytes, 0, writeBytes, i, this.CommunicationInfo.CommunicateBytes.Length);
-                    communicateUpdated = true;
-                }
-                else if (ArraysEqual(compare, this.CommunicationInfo.LogSpeedBytes))
-                {
-                    this.CommunicationInfo.LogSpeed = logSpeed;
-                    Array.Copy(this.CommunicationInfo.LogSpeedBytes, 0, writeBytes, i, this.CommunicationInfo.LogSpeedBytes.Length);
-                    logSpeedUpdated = true;
                     break;
                 }
-            }
-
-            using (FileStream writer = new FileStream(this.FilePath, FileMode.Create, FileAccess.Write))
-            {
-                writer.Write(writeBytes, 0, writeBytes.Length);
+                if (!inComm)
+                {
+                    continue;
+                }
+                if (TryReplaceCommValue(line, "Connect", connect, out line))
+                {
+                    lines[i] = line;
+                    connectUpdated = true;
+                }
+                else if (TryReplaceCommValue(line, "Communicate", communicate, out line))
+                {
+                    lines[i] = line;
+                    communicateUpdated = true;
+                }
+                else if (TryReplaceCommValue(line, "LogSpeed", logSpeed, out line))
+                {
+                    lines[i] = line;
+                    logSpeedUpdated = true;
+                }
             }
 
             if (!connectUpdated || !communicateUpdated || !logSpeedUpdated)
             {
                 throw new InvalidDataException("[Communication] settings failed to update properly in ecu file.");
             }
+
+            File.WriteAllText(this.FilePath, string.Join(newline, lines), Encoding.Latin1);
+            this.CommunicationInfo.Connect = connect;
+            this.CommunicationInfo.Communicate = communicate;
+            this.CommunicationInfo.LogSpeed = logSpeed;
         }
 
-        static bool ArraysEqual(byte[] a1, byte[] a2)
+        static bool TryReplaceCommValue(string line, string key, string value, out string updated)
         {
-            if (a1 == a2)
-                return true;
-
-            if (a1 == null || a2 == null)
-                return false;
-
-            if (a1.Length != a2.Length)
-                return false;
-
-            for (int i = 0; i < a1.Length; i++)
+            updated = line;
+            int eq = line.IndexOf('=');
+            if (eq < 0 || line.Substring(0, eq).Trim() != key)
             {
-                if (a1[i] != a2[i])
-                    return false;
+                return false;
             }
+            string rest = line.Substring(eq + 1);
+            int comment = rest.IndexOf(';');
+            updated = line.Substring(0, eq + 1) + " " + value +
+                (comment >= 0 ? " " + rest.Substring(comment).TrimStart() : string.Empty);
             return true;
         }
 
-        public static ECUFile Create(string ME7LoggerDirectory, string imageFilePath)
+        public static ECUFile Create(string imageFilePath)
         {
+            VisualME7Logger.Output.LoggerTools tools = VisualME7Logger.Output.LoggerTools.Resolve(
+                VisualME7Logger.Output.AppPaths.LoggerHome);
+            if (!tools.IsReady || string.IsNullOrEmpty(tools.InfoExe))
+            {
+                throw new Exception(tools.Error ?? "me7info.exe was not found.");
+            }
+
             using (Process p = new Process())
             {
-                p.StartInfo = new ProcessStartInfo(Path.Combine(ME7LoggerDirectory, "bin\\ME7Info.exe"), "\"" + imageFilePath + "\"");
+                if (tools.Kind == VisualME7Logger.Output.LoggerKind.Modern)
+                {
+                    p.StartInfo = new ProcessStartInfo(tools.InfoExe, "ecu \"" + imageFilePath + "\"");
+                    p.StartInfo.WorkingDirectory = VisualME7Logger.Output.AppPaths.EcusDir;
+                }
+                else
+                {
+                    p.StartInfo = new ProcessStartInfo(tools.InfoExe, "\"" + imageFilePath + "\"");
+                    p.StartInfo.WorkingDirectory = tools.WorkingDirectory;
+                }
                 p.StartInfo.UseShellExecute = false;
                 p.StartInfo.CreateNoWindow = true;
                 p.StartInfo.RedirectStandardOutput = true;
@@ -189,6 +195,15 @@ namespace VisualME7Logger.Configuration
 
                 if (p.ExitCode == 0)
                 {
+                    if (tools.Kind == VisualME7Logger.Output.LoggerKind.Modern)
+                    {
+                        string ecuPath = Path.Combine(VisualME7Logger.Output.AppPaths.EcusDir,
+                            Path.GetFileNameWithoutExtension(imageFilePath) + ".ecu");
+                        if (File.Exists(ecuPath))
+                        {
+                            return new ECUFile(ecuPath);
+                        }
+                    }
                     string line;
                     while ((line = p.StandardError.ReadLine()) != null)
                     {
@@ -196,6 +211,11 @@ namespace VisualME7Logger.Configuration
                         {
                             return new ECUFile(line.Replace("written output to file ", string.Empty));
                         }
+                    }
+                    string stdout = p.StandardOutput.ReadToEnd();
+                    if (!string.IsNullOrWhiteSpace(stdout))
+                    {
+                        throw new Exception(stdout);
                     }
                 }
                 else
@@ -213,11 +233,13 @@ namespace VisualME7Logger.Configuration
         public string ECUCharacteristics { get; private set; }
         public short SamplesPerSecond { get; private set; }
         public string FilePath { get; set; }
+        public List<string> Groups { get; private set; }
 
         public ConfigFile(string filePath)
         {
             this.FilePath = filePath;
             this.Measurements = new Measurements();
+            this.Groups = new List<string>();
         }
         public ConfigFile(string filePath, string ecuCharacteristics)
             : this(filePath)
@@ -232,15 +254,18 @@ namespace VisualME7Logger.Configuration
 
         public void Write()
         {
-            using (StreamWriter writer = new StreamWriter(this.FilePath))
+            using (StreamWriter writer = new StreamWriter(this.FilePath, false, Encoding.Latin1))
             {
-                writer.WriteLine("[Configuration]");
                 writer.WriteLine("ECUCharacteristics = {0}", ECUCharacteristics);
-                writer.WriteLine("SamplesPerSecond = 20");
+                if (SamplesPerSecond > 0)
+                {
+                    writer.WriteLine("SamplesPerSecond = {0}", SamplesPerSecond);
+                }
                 writer.WriteLine("");
-                writer.WriteLine("[LogVariables]");
-                writer.WriteLine(";Name            [Alias]                             [; Comment]");
-
+                foreach (string group in Groups)
+                {
+                    writer.WriteLine("@{0}", group);
+                }
                 foreach (Measurement m in Measurements.Values)
                 {
                     writer.WriteLine("{0};{1}; {2}",
@@ -253,50 +278,290 @@ namespace VisualME7Logger.Configuration
 
         public void Read()
         {
-            this.Measurements = null;
+            this.Measurements = new Measurements();
+            this.Groups = new List<string>();
+            bool logVariables = false;
+            bool sawChannels = false;
             try
             {
-                using (StreamReader reader = new StreamReader(this.FilePath, Encoding.UTF7))
+                using (StreamReader reader = new StreamReader(this.FilePath, Encoding.Latin1))
                 {
                     string line;
                     while ((line = reader.ReadLine()) != null)
                     {
-                        if (!string.IsNullOrWhiteSpace(line))
+                        if (string.IsNullOrWhiteSpace(line))
                         {
-                            line = line.Trim();
-                            if (!line.StartsWith(";"))
+                            continue;
+                        }
+                        line = line.Trim();
+                        if (line.StartsWith(";"))
+                        {
+                            continue;
+                        }
+                        if (line == "[LogVariables]")
+                        {
+                            logVariables = true;
+                            continue;
+                        }
+                        if (line.StartsWith("["))
+                        {
+                            logVariables = false;
+                            continue;
+                        }
+                        if (line.StartsWith("ECUCharacteristics"))
+                        {
+                            this.ECUCharacteristics = line.Split('=')[1].Trim();
+                            continue;
+                        }
+                        if (line.StartsWith("SamplesPerSecond"))
+                        {
+                            try
                             {
-                                if (this.Measurements == null && line == "[LogVariables]")
-                                {
-                                    this.Measurements = new Measurements();
-                                }
-                                else if (this.Measurements != null && !this.Measurements.Complete)
-                                {
-                                    this.Measurements.ReadLine(line);
-                                }
-                                else if (line.StartsWith("ECUCharacteristics"))
-                                {
-                                    this.ECUCharacteristics = line.Split('=')[1].Trim();
-                                }
-                                else if (line.StartsWith("SamplesPerSecond"))
-                                {
-                                    try
-                                    {
-                                        this.SamplesPerSecond = short.Parse(line.Split('=')[1].Trim());
-                                    }
-                                    catch { }
-                                }
+                                this.SamplesPerSecond = short.Parse(line.Split('=')[1].Trim());
                             }
+                            catch { }
+                            continue;
+                        }
+                        if (line.StartsWith("@"))
+                        {
+                            string group = line.Substring(1).Trim();
+                            if (group.Length > 0 && !this.Groups.Contains(group))
+                            {
+                                this.Groups.Add(group);
+                            }
+                            sawChannels = true;
+                            continue;
+                        }
+                        if (logVariables || line.IndexOf('=') < 0)
+                        {
+                            this.Measurements.ReadLine(line);
+                            sawChannels = true;
                         }
                     }
                 }
             }
             catch { }
 
-            if (Measurements == null)
+            if (!sawChannels)
             {
-                Measurements = new Measurements();
+                this.Groups.Add("Typical");
             }
+        }
+
+        public string ResolveEcuPath()
+        {
+            if (string.IsNullOrWhiteSpace(ECUCharacteristics))
+            {
+                return null;
+            }
+            if (Path.IsPathRooted(ECUCharacteristics) && File.Exists(ECUCharacteristics))
+            {
+                return Path.GetFullPath(ECUCharacteristics);
+            }
+            string cfgDir = string.IsNullOrEmpty(FilePath) ? null : Path.GetDirectoryName(FilePath);
+            if (!string.IsNullOrEmpty(cfgDir))
+            {
+                string besideCfg = Path.GetFullPath(Path.Combine(cfgDir, ECUCharacteristics));
+                if (File.Exists(besideCfg))
+                {
+                    return besideCfg;
+                }
+            }
+            string inEcus = Path.Combine(VisualME7Logger.Output.AppPaths.EcusDir, Path.GetFileName(ECUCharacteristics));
+            if (File.Exists(inEcus))
+            {
+                return inEcus;
+            }
+            return null;
+        }
+
+        public static string RelativizeEcuPath(string cfgPath, string ecuPath)
+        {
+            if (string.IsNullOrEmpty(ecuPath))
+            {
+                return ecuPath;
+            }
+            string cfgDir = Path.GetDirectoryName(Path.GetFullPath(cfgPath));
+            string fullEcu = Path.GetFullPath(ecuPath);
+            if (string.IsNullOrEmpty(cfgDir))
+            {
+                return Path.GetFileName(fullEcu);
+            }
+            Uri cfgUri = new Uri(AppendSlash(cfgDir));
+            Uri ecuUri = new Uri(fullEcu);
+            string relative = Uri.UnescapeDataString(cfgUri.MakeRelativeUri(ecuUri).ToString()).Replace('/', Path.DirectorySeparatorChar);
+            return string.IsNullOrEmpty(relative) ? Path.GetFileName(fullEcu) : relative;
+        }
+
+        static string AppendSlash(string dir)
+        {
+            if (dir.EndsWith(Path.DirectorySeparatorChar.ToString()) || dir.EndsWith(Path.AltDirectorySeparatorChar.ToString()))
+            {
+                return dir;
+            }
+            return dir + Path.DirectorySeparatorChar;
+        }
+
+        public void ExpandGroups(ECUFile ecuFile)
+        {
+            if (ecuFile == null)
+            {
+                return;
+            }
+            Dictionary<string, List<string>> groups = LoadGroups();
+            foreach (string group in Groups)
+            {
+                List<string> names;
+                if (!groups.TryGetValue(group, out names))
+                {
+                    continue;
+                }
+                if (names.Count == 1 && names[0] == "*")
+                {
+                    foreach (Measurement m in ecuFile.Measurements.Values)
+                    {
+                        AddChannel(m.Name);
+                    }
+                    continue;
+                }
+                foreach (string name in names)
+                {
+                    AddChannel(name);
+                }
+            }
+        }
+
+        void AddChannel(string name)
+        {
+            if (this.Measurements[name] == null)
+            {
+                Measurement m = new Measurement();
+                m.Read(name);
+                this.Measurements.AddMeasurement(m);
+            }
+        }
+
+        static Dictionary<string, List<string>> LoadGroups()
+        {
+            Dictionary<string, List<string>> groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            string path = FindGroupsYaml();
+            if (path == null)
+            {
+                return groups;
+            }
+            string current = null;
+            bool inGroups = false;
+            bool inList = false;
+            foreach (string raw in File.ReadAllLines(path))
+            {
+                string line = raw;
+                int comment = line.IndexOf('#');
+                if (comment >= 0)
+                {
+                    line = line.Substring(0, comment);
+                }
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+                if (!char.IsWhiteSpace(raw[0]) && raw.TrimEnd().EndsWith(":"))
+                {
+                    inGroups = raw.Trim() == "groups:";
+                    current = null;
+                    inList = false;
+                    continue;
+                }
+                if (!inGroups)
+                {
+                    continue;
+                }
+                string trimmed = line.Trim();
+                if (trimmed.StartsWith("- "))
+                {
+                    if (current != null)
+                    {
+                        groups[current].Add(Unquote(trimmed.Substring(2).Trim().TrimEnd(',')));
+                    }
+                    continue;
+                }
+                int colon = trimmed.IndexOf(':');
+                if (colon > 0 && !trimmed.StartsWith("["))
+                {
+                    current = trimmed.Substring(0, colon).Trim();
+                    groups[current] = new List<string>();
+                    string rest = trimmed.Substring(colon + 1).Trim();
+                    inList = rest.StartsWith("[") && !rest.Contains("]");
+                    AddListItems(groups[current], rest);
+                    continue;
+                }
+                if (inList && current != null)
+                {
+                    AddListItems(groups[current], trimmed);
+                    if (trimmed.Contains("]"))
+                    {
+                        inList = false;
+                    }
+                }
+            }
+            return groups;
+        }
+
+        static void AddListItems(List<string> names, string text)
+        {
+            text = text.Trim().TrimStart('[').TrimEnd(']').Trim();
+            if (text.Length == 0)
+            {
+                return;
+            }
+            foreach (string part in text.Split(','))
+            {
+                string name = Unquote(part.Trim());
+                if (name.Length > 0)
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        static string Unquote(string value)
+        {
+            if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
+            {
+                return value.Substring(1, value.Length - 2);
+            }
+            return value;
+        }
+
+        static string FindGroupsYaml()
+        {
+            VisualME7Logger.Output.LoggerTools tools = VisualME7Logger.Output.LoggerTools.Resolve(
+                VisualME7Logger.Output.AppPaths.LoggerHome);
+            string[] roots = new string[]
+            {
+                tools.Home,
+                tools.LoggerExe == null ? null : Path.GetDirectoryName(tools.LoggerExe),
+                VisualME7Logger.Output.AppPaths.SuggestedLoggerHome
+            };
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrEmpty(root))
+                {
+                    continue;
+                }
+                string[] candidates = new string[]
+                {
+                    Path.Combine(root, "config", "groups.yaml"),
+                    Path.Combine(root, "build", "config", "groups.yaml")
+                };
+                foreach (string candidate in candidates)
+                {
+                    if (File.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+            return null;
         }
     }
 

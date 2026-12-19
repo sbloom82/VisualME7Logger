@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -34,10 +34,10 @@ namespace VisualME7Logger
 
         void txtBinPath_DragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop)) 
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
         }
-        
+
         void LoadOptions()
         {
             this.txtAppPath.Text = this.ChecksumInfo.ApplicationPath;
@@ -66,7 +66,7 @@ namespace VisualME7Logger
             OpenFileDialog ofd = new OpenFileDialog();
             ofd.InitialDirectory =
                 string.IsNullOrWhiteSpace(txtAppPath.Text) ?
-                Program.ME7LoggerDirectory :
+                VisualME7Logger.Output.AppPaths.InstallDir :
                 System.IO.Path.GetDirectoryName(txtAppPath.Text);
             ofd.FileName = System.IO.Path.GetFileName(txtAppPath.Text);
             ofd.Title = "Select the path of the checksum application";
@@ -81,7 +81,7 @@ namespace VisualME7Logger
             OpenFileDialog ofd = new OpenFileDialog();
             ofd.InitialDirectory =
                 string.IsNullOrWhiteSpace(txtBinPath.Text) ?
-                System.IO.Path.Combine(Program.ME7LoggerDirectory, "images") :
+                VisualME7Logger.Output.AppPaths.ImagesDir :
                 System.IO.Path.GetDirectoryName(txtBinPath.Text);
             ofd.FileName = System.IO.Path.GetFileName(txtBinPath.Text);
             ofd.Title = "Select the bin path";

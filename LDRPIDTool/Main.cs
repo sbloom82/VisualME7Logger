@@ -96,7 +96,7 @@ namespace LDRPIDTool
             {
                 try
                 {
-                    ME7LoggerSession session = new ME7LoggerSession("", file.FullName, noWait: true);
+                    ME7LoggerSession session = new ME7LoggerSession(file.FullName, noWait: true);
                     session.LogLineRead += LogLineRead;
                     session.StatusChanged += SessionStatusChanged;
 

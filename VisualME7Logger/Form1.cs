@@ -29,8 +29,6 @@ namespace VisualME7Logger
         {
             InitializeComponent();
 
-            this.pnlSessionData.Visible = this.spSessionData.Visible = sessionOutputToolStripMenuItem.Checked;
-
             this.DisplayOptions = displayOptions;
             foreach (var v in Enum.GetValues(typeof(SeriesChartType)))
             {
@@ -44,7 +42,7 @@ namespace VisualME7Logger
 
             if (options.ConnectionType == LoggerOptions.ConnectionTypes.LogFile)
             {
-                session = new ME7LoggerSession(Program.ME7LoggerDirectory, options.LogFile,
+                session = new ME7LoggerSession(options.LogFile,
                     Program.DebugOutput ?
                         ME7LoggerSession.SessionTypes.SessionOutput :
                         ME7LoggerSession.SessionTypes.LogFile);
@@ -52,13 +50,17 @@ namespace VisualME7Logger
             }
             else
             {
-                session = new ME7LoggerSession(Program.ME7LoggerDirectory, options.LogFile, options, configFile);
+                session = new ME7LoggerSession(options.LogFile, options, configFile);
             }
             session.ExpressionVariables = DisplayOptions.Expressions;
 
             session.StatusChanged += new ME7LoggerSession.LoggerSessionStatusChanged(this.SessionStatusChanged);
             session.LogLineRead += new ME7LoggerSession.LogLineReadDel(this.LogLineRead);
             session.DataRead += new ME7LoggerSession.SessionDataRead(this.SessionDataRead);
+
+            bool showSessionOutput = session.SessionType != ME7LoggerSession.SessionTypes.LogFile;
+            this.sessionOutputToolStripMenuItem.Checked = showSessionOutput;
+            this.pnlSessionData.Visible = this.spSessionData.Visible = showSessionOutput;
 
             this.OpenSession();
 
@@ -74,15 +76,38 @@ namespace VisualME7Logger
             this.writeDataToLogFileToolStripMenuItem.Checked = session.WriteLogToFileEnabled;
         }
 
+        void MarshalToUi(Action action)
+        {
+            if (this.IsDisposed || !this.IsHandleCreated)
+            {
+                return;
+            }
+            if (this.InvokeRequired)
+            {
+                try
+                {
+                    this.BeginInvoke((Action)delegate () { if (!this.IsDisposed) action(); });
+                }
+                catch
+                {
+                }
+                return;
+            }
+            action();
+        }
+
+        bool stderrLineOpen;
+        bool closeWhenClosed;
+
         void SessionStatusChanged(ME7LoggerSession.Statuses status)
         {
             if (this.InvokeRequired)
             {
-                this.Invoke(new MethodInvoker(
-                    delegate () { SessionStatusChanged(status); }));
+                MarshalToUi(delegate () { SessionStatusChanged(status); });
                 return;
             }
 
+            stderrLineOpen = false;
             txtSessionData.AppendText(string.Format("VISUALME7LOGGER STATUS: {0}\r\n", status));
             if (status == ME7LoggerSession.Statuses.Closed)
             {
@@ -121,6 +146,11 @@ namespace VisualME7Logger
                 }
                 this.btnOpenCloseSession.Enabled = true;
                 this.btnOpenCloseSession.Text = "Open Session";
+                if (closeWhenClosed)
+                {
+                    closeWhenClosed = false;
+                    this.BeginInvoke(new MethodInvoker(this.Close));
+                }
             }
             else if (status == ME7LoggerSession.Statuses.Paused)
             {
@@ -128,16 +158,30 @@ namespace VisualME7Logger
             }
         }
 
-        void SessionDataRead(string line, bool error = false)
+        void SessionDataRead(string line, bool error = false, bool replace = false, bool keepOpen = false)
         {
             if (this.InvokeRequired)
             {
-                this.Invoke(new MethodInvoker(
-                    delegate () { SessionDataRead(line, error); }));
+                MarshalToUi(delegate () { SessionDataRead(line, error, replace, keepOpen); });
                 return;
             }
 
-            this.txtSessionData.AppendText(string.Format("{0}{1}\r\n", error ? "***" : "", line));
+            string text = (error ? "***" : "") + line + "\r\n";
+            if (replace && stderrLineOpen)
+            {
+                string t = this.txtSessionData.Text;
+                int nl = t.LastIndexOf('\n');
+                int start = nl > 0 ? t.LastIndexOf('\n', nl - 1) + 1 : 0;
+                this.txtSessionData.Select(start, this.txtSessionData.TextLength - start);
+                this.txtSessionData.SelectedText = text;
+                this.txtSessionData.SelectionStart = this.txtSessionData.TextLength;
+                this.txtSessionData.ScrollToCaret();
+            }
+            else
+            {
+                this.txtSessionData.AppendText(text);
+            }
+            stderrLineOpen = keepOpen;
         }
 
         const int MAX_QUEUE_DEPTH = 10;
@@ -545,7 +589,7 @@ namespace VisualME7Logger
             }
 
             ChartArea _default = chart1.ChartAreas["Default"];
-          
+
             _default.InnerPlotPosition.Height = 95;
             _default.InnerPlotPosition.Width = 96f;
             _default.InnerPlotPosition.X = 2;
@@ -580,9 +624,22 @@ namespace VisualME7Logger
 
         private void Form1_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (!this.CloseSession())
+            if (session.Status == ME7LoggerSession.Statuses.Closed)
+            {
+                return;
+            }
+            if (session.Status != ME7LoggerSession.Statuses.Closing)
+            {
+                if (!this.CloseSession())
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
+            if (session.Status != ME7LoggerSession.Statuses.Closed)
             {
                 e.Cancel = true;
+                closeWhenClosed = true;
             }
         }
 
@@ -608,7 +665,7 @@ namespace VisualME7Logger
 
         void CaptureGraphImage()
         {
-            string path = System.IO.Path.Combine(Program.ME7LoggerDirectory, "logs",
+            string path = System.IO.Path.Combine(VisualME7Logger.Output.AppPaths.LogsDir,
                 string.Format("graphCapture{0}.jpg", Guid.NewGuid().ToString("D")));
             try
             {
@@ -882,7 +939,7 @@ namespace VisualME7Logger
                 if (this.SelectionStart == double.NaN)
                     this.SelectionStart = chart1.ChartAreas["Default"].CursorX.Position;
 
-                // Set the new cursor position 
+                // Set the new cursor position
                 chart1.ChartAreas["Default"].CursorX.Position += chart1.ChartAreas["Default"].CursorX.Interval;
             }
             else if (e.KeyCode == Keys.Left)
@@ -891,7 +948,7 @@ namespace VisualME7Logger
                 if (this.SelectionStart == double.NaN)
                     this.SelectionStart = chart1.ChartAreas["Default"].CursorX.Position;
 
-                // Set the new cursor position 
+                // Set the new cursor position
                 chart1.ChartAreas["Default"].CursorX.Position -= chart1.ChartAreas["Default"].CursorX.Interval;
             }
 
@@ -930,13 +987,13 @@ namespace VisualME7Logger
             // Process keyboard keys
             if (e.KeyCode == Keys.Right)
             {
-                // set the new cursor position 
+                // set the new cursor position
                 chart1.ChartAreas["Default"].CursorX.Position += chart1.ChartAreas["Default"].CursorX.Interval;
                 this.DisplayLineAtCursor();
             }
             else if (e.KeyCode == Keys.Left)
             {
-                // Set the new cursor position 
+                // Set the new cursor position
                 chart1.ChartAreas["Default"].CursorX.Position -= chart1.ChartAreas["Default"].CursorX.Interval;
                 this.DisplayLineAtCursor();
             }
@@ -1168,7 +1225,7 @@ namespace VisualME7Logger
 
         #region  Control Update - fix flickering
         /// <summary>
-        /// An application sends the WM_SETREDRAW message to a window to allow changes in that 
+        /// An application sends the WM_SETREDRAW message to a window to allow changes in that
         /// window to be redrawn or to prevent changes in that window from being redrawn.
         /// </summary>
         private const int WM_SETREDRAW = 11;

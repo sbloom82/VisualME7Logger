@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -15,10 +15,9 @@ namespace VisualME7Logger.Output
         public string COMPort = "1";
         public string Baudrate = string.Empty;
 
-        private EEProm() { }
-        public EEProm(string ME7LoggerDirectory) : this()
+        public EEProm()
         {
-            ApplicationPath = Path.Combine(ME7LoggerDirectory, "ME7_95040.exe");
+            ApplicationPath = AppPaths.EEPromTool;
         }
 
         public void Read(XElement element)
@@ -64,7 +63,7 @@ namespace VisualME7Logger.Output
         }
 
         #region emprom output
-        /* 
+        /*
          * Allows to program ME7 ECU's EEPROM (95040).
 This software needs a dumb serial to k-line cable for connection with the ecu.
 
@@ -229,7 +228,7 @@ email: agv.tuning@gmail.com
 05 01 01 xx xx xx xx xx xx xx FC AA
 05 01 01 xx xx xx xx xx xx xx FB AA
 
-change to 
+change to
 
 05 01 02 xx xx xx xx xx xx FB AA
 05 01 02 xx xx xx xx xx xx FA AA*/
@@ -399,7 +398,7 @@ change to
 
                 byte[] bytes = new byte[7];
                 for (int i = 0; i < 20; i += 3)
-                    bytes[i / 3] = Convert.ToByte(immoData.Substring(i, 2), 16);                
+                    bytes[i / 3] = Convert.ToByte(immoData.Substring(i, 2), 16);
 
                 for (int i = 0; i < bytes.Length; ++i)
                 {
@@ -418,7 +417,7 @@ change to
 05 01 01 xx xx xx xx xx xx xx FC AA
 05 01 01 xx xx xx xx xx xx xx FB AA
 
-change to 
+change to
 
 05 01 02 xx xx xx xx xx xx FB AA
 05 01 02 xx xx xx xx xx xx FA AA*/
@@ -488,14 +487,14 @@ change to
             fileData[0x22] = 0x01;
             return new EEPromResult() { Output = "Immo Enabled"};
         }
-       
+
         public EEPromResult DisableImmo(byte[] fileData)
         {
             fileData[0x12] = 0x02;
             fileData[0x22] = 0x02;
             return new EEPromResult() { Output = "Immo Disabled" };
         }
-       
+
         public EEPromResult FixDeathCode(byte[] fileBytes)
         {
             fileBytes[0x1C] = 0x00;
@@ -513,10 +512,10 @@ change to
                 int totalChecksums = 0;
                 int checksumsCorrected = 0;
 
-                int[] pageDesc = new int[32] { 
-                    0xFF18, 0x0017, 0x0117, 0x0207, 0x0307, 0x0437, 0x0533, 0x06B7, 
-                    0x06F7, 0x07B3, 0x07F3, 0x08B7, 0x08F7, 0x09B3, 0x09F3, 0x0AB3, 
-                    0x0AF3, 0x0B32, 0x0B10, 0x0B10, 0x0B10, 0x0C37, 0x0D33, 0x0E33, 
+                int[] pageDesc = new int[32] {
+                    0xFF18, 0x0017, 0x0117, 0x0207, 0x0307, 0x0437, 0x0533, 0x06B7,
+                    0x06F7, 0x07B3, 0x07F3, 0x08B7, 0x08F7, 0x09B3, 0x09F3, 0x0AB3,
+                    0x0AF3, 0x0B32, 0x0B10, 0x0B10, 0x0B10, 0x0C37, 0x0D33, 0x0E33,
                     0x0F33, 0x1033, 0x1133, 0x1233, 0x1235, 0x1235, 0x13B7, 0x13F7 };
 
                 while (true)
@@ -643,7 +642,7 @@ change to
         }
 
         /*
-         * 
+         *
 static int pageDesc[32] = { 0xFF18,0x0017,0x0117,0x0207,0x0307,0x0437,0x0533,0x06B7,0x06F7,0x07B3,0x07F3,0x08B7,0x08F7,0x09B3,0x09F3,0x0AB3,0x0AF3,0x0B32,0x0B10,0x0B10,0x0B10,0x0C37,0x0D33,0x0E33,0x0F33,0x1033,0x1133,0x1233,0x1235,0x1235,0x13B7,0x13F7 };
 static int CSMask = 0x01;
 static int CBMask = 0x40;
@@ -680,14 +679,14 @@ int main(int argc, char **argv)
 
       // copy 16 bytes, in to out
       memcpy(pOutPos,pInPos, 16);
-    
+
         // calc checksums
         checksum = 0;
       if ((pageDesc[pageNumber] & CSMask) == CSMask)
       {
-        for (offset = 0; offset <= 13; offset++) { 
+        for (offset = 0; offset <= 13; offset++) {
             printf("%-2.2x",pInPos[offset]);
-            checksum = checksum + (int)pInPos[offset]; 
+            checksum = checksum + (int)pInPos[offset];
         }
         checksum = checksum + pageNumber;
         if ((pageDesc[pageNumber] & CBMask) == CBMask) { checksum = checksum - 1; }
@@ -697,7 +696,7 @@ int main(int argc, char **argv)
 
                 // display in ascii
                 printf(" ");
-        for (offset = 0; offset <= 15; offset++) { 
+        for (offset = 0; offset <= 15; offset++) {
                 if(isprint(((unsigned char)pInPos[offset]))) {
                 printf("%c", ((unsigned char)pInPos[offset]));
               } else {
@@ -708,7 +707,7 @@ int main(int argc, char **argv)
                 chk_byte1 = (unsigned char)((checksum     ) & 0x00ff);
                 chk_byte2 = (unsigned char)((checksum >> 8) & 0x00ff);
             printf(" Desc %-4.4x, New Chksum [%-1.1x%-1.1x]",pageDesc[pageNumber],chk_byte1,chk_byte2);
- 	 	   	
+
                 // updated corrected checksums and count number of changes
         modified=0;
             if(pInPos[14] == (chk_byte1) ) { printf(" "); } else { printf("*"); modified=1; pOutPos[14] = chk_byte1;}
@@ -718,14 +717,14 @@ int main(int argc, char **argv)
 
         } else {
                 // still display info for blocks we skip to re-calculate
-        for (offset = 0; offset <= 13; offset++) { 
+        for (offset = 0; offset <= 13; offset++) {
             printf("%-2.2x",pInPos[offset]);
         }
         printf("[%-2.2x%-2.2x]",pInPos[14],pInPos[15]);
 
                 // display in ascii
                 printf(" ");
-        for (offset = 0; offset <= 15; offset++) { 
+        for (offset = 0; offset <= 15; offset++) {
                 if(isprint(((unsigned char)pInPos[offset]))) {
                 printf("%c", ((unsigned char)pInPos[offset]));
               } else {
@@ -742,7 +741,7 @@ int main(int argc, char **argv)
             printf("No checksums where corrected, file is OK already, skipping save.\n");
         } else {
             printf("%d checksum(s) where corrected in this file.\n",corrected);
-            // write out new file   
+            // write out new file
         result = save_file((char *)argv[2],(unsigned char *)dataOut,(size_t)512);
         }
 

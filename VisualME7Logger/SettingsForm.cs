@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -9,9 +9,7 @@ using System.Windows.Forms;
 using VisualME7Logger.Configuration;
 using System.Xml.Linq;
 using System.Windows.Forms.DataVisualization.Charting;
-using System.Security;
-using System.Security.Permissions;
-using System.Security.Principal;
+using System.IO;
 using VisualME7Logger.Output;
 
 namespace VisualME7Logger
@@ -50,25 +48,52 @@ namespace VisualME7Logger
 
             this.SwitchUI();
 
-        
+            ToolStripMenuItem setLoggerFolder = new ToolStripMenuItem("Set Logger Folder...");
+            setLoggerFolder.Click += setLoggerFolderToolStripMenuItem_Click;
+            this.fileToolStripMenuItem.DropDownItems.Insert(0, setLoggerFolder);
+            this.FormClosing += SettingsForm_FormClosing;
+        }
 
-#if !DEBUG
-            bool isAdmin = false;
-            try
-            {
-                isAdmin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
-            }
-            catch { }
-            if (!isAdmin)
-            {
-                MessageBox.Show(this, "VisualME7Logger detected that it is not running with administrative privileges.  You may have problems using this software.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-#endif
+        void SettingsForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            this.SaveSettings();
+        }
 
-            if (!File.Exists(Path.Combine(Program.ME7LoggerDirectory, "bin", "ME7Logger.exe")))
+        void setLoggerFolderToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            EnsureLoggerHome(true);
+        }
+
+        bool EnsureLoggerHome(bool forcePrompt)
+        {
+            LoggerTools tools = LoggerTools.Resolve(AppPaths.LoggerHome);
+            if (tools.IsReady && !forcePrompt)
             {
-                MessageBox.Show(this, "Ensure VisualME7Logger is in the main directory of ME7Logger, otherwise you will not be able to start logging.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }             
+                return true;
+            }
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = tools.IsReady
+                    ? "Select the me7-logger folder that contains me7logger.exe, me7info.exe, and config."
+                    : tools.Error;
+                if (!string.IsNullOrWhiteSpace(AppPaths.LoggerHome) && Directory.Exists(AppPaths.LoggerHome))
+                {
+                    dlg.SelectedPath = AppPaths.LoggerHome;
+                }
+                if (dlg.ShowDialog(this) != DialogResult.OK)
+                {
+                    return tools.IsReady;
+                }
+                AppPaths.LoggerHome = dlg.SelectedPath;
+            }
+            tools = LoggerTools.Resolve(AppPaths.LoggerHome);
+            if (!tools.IsReady)
+            {
+                MessageBox.Show(this, tools.Error, "Logger folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            this.SaveSettings();
+            return true;
         }
 
         void SetupGrid()
@@ -134,7 +159,7 @@ namespace VisualME7Logger
             OpenFileDialog ofd = new OpenFileDialog();
             ofd.InitialDirectory =
                string.IsNullOrWhiteSpace(this.txtECUFile.Text) ?
-               System.IO.Path.Combine(Program.ME7LoggerDirectory, "ecus") :
+               VisualME7Logger.Output.AppPaths.EcusDir :
                System.IO.Path.GetDirectoryName(this.txtECUFile.Text);
             ofd.FileName = System.IO.Path.GetFileName(this.txtECUFile.Text);
             ofd.Title = "Select ECU File";
@@ -162,22 +187,42 @@ namespace VisualME7Logger
             this.saveConfigFileAsToolStripMenuItem.Enabled = true;
             this.btnStartLog.Enabled = true;
 
+            RefreshCommunicationCombos();
+            ApplyConfigChannels(false);
+        }
+
+        static List<string> ComboValues(IEnumerable<string> possible, string current)
+        {
+            List<string> values = possible != null ? possible.ToList() : new List<string>();
+            if (!string.IsNullOrEmpty(current) && !values.Contains(current))
+            {
+                values.Insert(0, current);
+            }
+            return values;
+        }
+
+        void RefreshCommunicationCombos()
+        {
             this.cmbGraphVariableVariable.DataSource =
                 this.CurrentProfile.ECUFile.Measurements.Values.Select(m => m.Name).ToList();
 
             if (this.CurrentProfile.ECUFile.CommunicationInfo != null)
             {
-                this.cmbCommunicate.DataSource = this.CurrentProfile.ECUFile.CommunicationInfo.CommunicatePossibleValues;
+                this.cmbCommunicate.DataSource = ComboValues(
+                    this.CurrentProfile.ECUFile.CommunicationInfo.CommunicatePossibleValues,
+                    this.CurrentProfile.ECUFile.CommunicationInfo.Communicate);
                 this.cmbCommunicate.SelectedItem = this.CurrentProfile.ECUFile.CommunicationInfo.Communicate;
 
-                this.cmbConnect.DataSource = this.CurrentProfile.ECUFile.CommunicationInfo.ConnectPossibleValues;
+                this.cmbConnect.DataSource = ComboValues(
+                    this.CurrentProfile.ECUFile.CommunicationInfo.ConnectPossibleValues,
+                    this.CurrentProfile.ECUFile.CommunicationInfo.Connect);
                 this.cmbConnect.SelectedItem = this.CurrentProfile.ECUFile.CommunicationInfo.Connect;
 
-                this.cmbLogSpeed.DataSource = this.CurrentProfile.ECUFile.CommunicationInfo.LogSpeedPossibleValues;
+                this.cmbLogSpeed.DataSource = ComboValues(
+                    this.CurrentProfile.ECUFile.CommunicationInfo.LogSpeedPossibleValues,
+                    this.CurrentProfile.ECUFile.CommunicationInfo.LogSpeed);
                 this.cmbLogSpeed.SelectedItem = this.CurrentProfile.ECUFile.CommunicationInfo.LogSpeed;
             }
-
-            LoadConfigFile();
         }
 
         private void SwitchUI()
@@ -268,7 +313,7 @@ namespace VisualME7Logger
                         d.Title = "Save Config File As...";
                         d.InitialDirectory =
                             string.IsNullOrWhiteSpace(this.txtConfigFile.Text) ?
-                            System.IO.Path.Combine(Program.ME7LoggerDirectory, "logs") :
+                            VisualME7Logger.Output.AppPaths.LogsDir :
                             System.IO.Path.GetDirectoryName(this.txtConfigFile.Text);
                         d.FileName = System.IO.Path.GetFileName(this.txtConfigFile.Text);
                         if (d.ShowDialog() != System.Windows.Forms.DialogResult.OK)
@@ -278,8 +323,19 @@ namespace VisualME7Logger
                         this.txtConfigFile.Text = d.FileName;
                     }
 
-                    ConfigFile configFile = new ConfigFile(txtConfigFile.Text, this.CurrentProfile.ECUFile.FileName, ms);
+                    ConfigFile configFile = new ConfigFile(
+                        txtConfigFile.Text,
+                        ConfigFile.RelativizeEcuPath(txtConfigFile.Text, this.CurrentProfile.ECUFile.FilePath),
+                        ms);
+                    if (this.CurrentProfile.ConfigFile != null)
+                    {
+                        foreach (string group in this.CurrentProfile.ConfigFile.Groups)
+                        {
+                            configFile.Groups.Add(group);
+                        }
+                    }
                     configFile.Write();
+                    this.CurrentProfile.ConfigFile = configFile;
                     return configFile;
                 }
                 else
@@ -290,10 +346,25 @@ namespace VisualME7Logger
             return null;
         }
 
-        private void LoadConfigFile()
+        private void ApplyConfigChannels(bool followCfgEcu)
         {
             txtConfigFile.Text = this.CurrentProfile.ConfigFile.FilePath;
             this.CurrentProfile.ConfigFile.Read();
+            if (followCfgEcu)
+            {
+                string ecuPath = this.CurrentProfile.ConfigFile.ResolveEcuPath();
+                if (!string.IsNullOrEmpty(ecuPath) &&
+                    (this.CurrentProfile.ECUFile == null ||
+                     !string.Equals(this.CurrentProfile.ECUFile.FilePath, ecuPath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    ECUFile file = new ECUFile(ecuPath);
+                    file.Open();
+                    this.CurrentProfile.ECUFile = file;
+                    this.txtECUFile.Text = file.FilePath;
+                    RefreshCommunicationCombos();
+                }
+            }
+            this.CurrentProfile.ConfigFile.ExpandGroups(this.CurrentProfile.ECUFile);
 
             foreach (Measurement m in this.CurrentProfile.ECUFile.Measurements.Values)
             {
@@ -310,6 +381,10 @@ namespace VisualME7Logger
         {
             if (this.CurrentProfile.LoggerOptions.ConnectionType != Session.LoggerOptions.ConnectionTypes.LogFile)
             {
+                if (!EnsureLoggerHome(false))
+                {
+                    return;
+                }
                 if (this.SaveConfigFile() == null)
                 {
                     return;
@@ -330,6 +405,7 @@ namespace VisualME7Logger
                     catch (Exception ex)
                     {
                         MessageBox.Show("An error occurred while updating communication info" + ex.ToString());
+                        return;
                     }
                 }
             }
@@ -353,7 +429,7 @@ namespace VisualME7Logger
             OpenFileDialog ofd = new OpenFileDialog();
             ofd.InitialDirectory =
               string.IsNullOrWhiteSpace(this.txtConfigFile.Text) ?
-              System.IO.Path.Combine(Program.ME7LoggerDirectory, "logs") :
+              VisualME7Logger.Output.AppPaths.LogsDir :
               System.IO.Path.GetDirectoryName(this.txtConfigFile.Text);
             ofd.FileName = System.IO.Path.GetFileName(this.txtConfigFile.Text);
             ofd.Title = "Select Config File";
@@ -363,7 +439,7 @@ namespace VisualME7Logger
                 try
                 {
                     this.CurrentProfile.ConfigFile = new ConfigFile(ofd.FileName);
-                    this.LoadConfigFile();
+                    this.ApplyConfigChannels(true);
                 }
                 catch (Exception ex)
                 {
@@ -375,14 +451,18 @@ namespace VisualME7Logger
         private void createECUFileToolStripMenuItem_Click(object sender, EventArgs e)
         {
             OpenFileDialog ofd = new OpenFileDialog();
-            ofd.InitialDirectory = System.IO.Path.Combine(Program.ME7LoggerDirectory, "images");
+            ofd.InitialDirectory = VisualME7Logger.Output.AppPaths.ImagesDir;
             ofd.Title = "Select ECU Image File";
             ofd.Filter = "ECU Images (*.bin)|*.bin";
             if (ofd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
+                if (!EnsureLoggerHome(false))
+                {
+                    return;
+                }
                 try
                 {
-                    ECUFile ecuFile = ECUFile.Create(Program.ME7LoggerDirectory, ofd.FileName);
+                    ECUFile ecuFile = ECUFile.Create(ofd.FileName);
                     if (DialogResult.Yes == MessageBox.Show(string.Format("ECU File Created at:{1}{1}{0}{1}{1}Would you like to load this ECU File now?", ecuFile.FilePath, Environment.NewLine),
                                                             "ECU File created successfully", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1))
                     {
@@ -413,13 +493,17 @@ namespace VisualME7Logger
             {
                 XElement root = new XElement("VisualME7LoggerSettings");
                 root.Add(new XAttribute("CurrentProfile", this.CurrentProfile.Name));
+                if (!string.IsNullOrWhiteSpace(VisualME7Logger.Output.AppPaths.LoggerHome))
+                {
+                    root.Add(new XAttribute("LoggerHome", VisualME7Logger.Output.AppPaths.LoggerHome));
+                }
                 XElement profiles = new XElement("Profiles");
                 foreach (Profile p in this.Profiles)
                 {
                     profiles.Add(p.Write());
                 }
                 root.Add(profiles);
-                root.Save(System.IO.Path.Combine(Program.ME7LoggerDirectory, "VisualME7Logger.cfg.xml"));
+                root.Save(VisualME7Logger.Output.AppPaths.SettingsFile);
             }
             catch (Exception e)
             {
@@ -436,7 +520,7 @@ namespace VisualME7Logger
 
             try
             {
-                string filePath = System.IO.Path.Combine(Program.ME7LoggerDirectory, "VisualME7Logger.cfg.xml");
+                string filePath = VisualME7Logger.Output.AppPaths.SettingsFile;
                 if (System.IO.File.Exists(filePath))
                 {
                     string currentProfile = null;
@@ -447,6 +531,12 @@ namespace VisualME7Logger
                         {
                             case "CurrentProfile":
                                 currentProfile = att.Value;
+                                break;
+                            case "LoggerHome":
+                                if (string.IsNullOrWhiteSpace(VisualME7Logger.Output.AppPaths.LoggerHome))
+                                {
+                                    VisualME7Logger.Output.AppPaths.LoggerHome = att.Value;
+                                }
                                 break;
                         }
                     }
@@ -485,6 +575,8 @@ namespace VisualME7Logger
                 MessageBox.Show(string.Format("An error occurred while loading settings.\r\n\r\n{0}", e));
             }
 
+            AppPaths.EnsureDefaultLoggerHome();
+
             this.lstProfiles.Items.Clear();
             this.lstProfiles.Items.AddRange(this.Profiles.ToArray());
             this.LoadProfile(CurrentProfile);
@@ -498,7 +590,7 @@ namespace VisualME7Logger
             txtECUFile.Text = CurrentProfile.ECUFile.FilePath;
             LoadECUFile();
             txtConfigFile.Text = CurrentProfile.ConfigFile.FilePath;
-            LoadConfigFile();
+            ApplyConfigChannels(true);
 
             lstGraphVariables.DataSource = CurrentProfile.DisplayOptions.GraphVariables;
             lstExpressions.DataSource = CurrentProfile.DisplayOptions.Expressions;
@@ -882,7 +974,7 @@ namespace VisualME7Logger
         private void optionsToolStripMenuItem_Click(object sender, EventArgs e)
         {
             new OptionsForm(this.CurrentProfile.LoggerOptions).ShowDialog(this);
-            this.SwitchUI();            
+            this.SwitchUI();
         }
 
         private void btnHelp_Click(object sender, EventArgs e)
@@ -905,9 +997,9 @@ namespace VisualME7Logger
 
         public Profile()
         {
-            this.LoggerOptions = new Session.LoggerOptions(Program.ME7LoggerDirectory);
-            this.ChecksumInfo = new Output.ChecksumInfo(Program.ME7LoggerDirectory);
-            this.EEProm = new Output.EEProm(Program.ME7LoggerDirectory);
+            this.LoggerOptions = new Session.LoggerOptions();
+            this.ChecksumInfo = new Output.ChecksumInfo();
+            this.EEProm = new Output.EEProm();
             this.DisplayOptions = new DisplayOptions();
             this.ECUFile = new ECUFile(string.Empty);
             this.ConfigFile = new ConfigFile(string.Empty);

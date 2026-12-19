@@ -1,7 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Xml.Linq;
 using System.Diagnostics;
 
@@ -12,10 +8,9 @@ namespace VisualME7Logger.Output
         public string ApplicationPath = string.Empty;
         public string BinPath = string.Empty;
 
-        private ChecksumInfo() { }
-        public ChecksumInfo(string ME7LoggerDirectory) : this()
+        public ChecksumInfo()
         {
-            ApplicationPath = System.IO.Path.Combine(ME7LoggerDirectory, "ME7Check.exe");
+            ApplicationPath = AppPaths.ChecksumTool;
         }
 
         public void Read(XElement element)
@@ -54,7 +49,7 @@ namespace VisualME7Logger.Output
         {
             Process p = new Process();
             p.StartInfo = new ProcessStartInfo(
-               this.ApplicationPath, 
+               this.ApplicationPath,
                "\"" + this.BinPath + "\"");
             p.StartInfo.UseShellExecute = false;
             p.StartInfo.CreateNoWindow = true;

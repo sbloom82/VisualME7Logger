@@ -1,4 +1,4 @@
-﻿namespace VisualME7Logger
+namespace VisualME7Logger
 {
     partial class OptionsForm
     {
@@ -303,7 +303,7 @@
             this.chkWriteOutputToFile.Name = "chkWriteOutputToFile";
             this.chkWriteOutputToFile.Size = new System.Drawing.Size(170, 17);
             this.chkWriteOutputToFile.TabIndex = 2;
-            this.chkWriteOutputToFile.Text = "Write ME7Logger output to file";
+            this.chkWriteOutputToFile.Text = "Write logger output to file";
             this.chkWriteOutputToFile.UseVisualStyleBackColor = true;
             // 
             // txtLogFilePath
@@ -418,11 +418,13 @@
             // OptionsForm
             // 
             this.AcceptButton = this.btnOk;
-            this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
+            this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnCancel;
-            this.ClientSize = new System.Drawing.Size(431, 449);
-            this.ControlBox = false;
+            this.ClientSize = new System.Drawing.Size(431, 457);
+            this.ControlBox = true;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
             this.Controls.Add(this.gbTroubleshooting);
             this.Controls.Add(this.groupBox3);
             this.Controls.Add(this.btnCancel);
@@ -433,7 +435,7 @@
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.Name = "OptionsForm";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            this.Text = "Visual ME7Logger Options";
+            this.Text = "VisualME7Logger Options";
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();
             this.gpOther.ResumeLayout(false);

@@ -46,6 +46,9 @@ namespace VisualME7Logger.Output
         {
             get
             {
+                var info = GetAssemblyAttribute<AssemblyInformationalVersionAttribute>();
+                if (info != null && !string.IsNullOrEmpty(info.InformationalVersion))
+                    return info.InformationalVersion;
                 var attr = GetAssemblyAttribute<AssemblyFileVersionAttribute>();
                 if (attr != null)
                     return attr.Version;

@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.IO;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using VisualME7Logger.Log;
 using VisualME7Logger.Common;
 using System.Xml.Linq;
@@ -32,7 +33,7 @@ namespace VisualME7Logger.Session
 
         public delegate void LoggerSessionStatusChanged(Statuses status);
         public delegate void LogLineReadDel(LogLine logLine);
-        public delegate void SessionDataRead(string line, bool error = false);
+        public delegate void SessionDataRead(string line, bool error = false, bool replace = false, bool keepOpen = false);
 
         private Statuses _status;
         public Statuses Status
@@ -96,8 +97,6 @@ namespace VisualME7Logger.Session
 
         private LoggerOptions options;
         private string configFilePath;
-        private string ME7LoggerDirectory;
-
         private string filePath;
         public string FilePath
         {
@@ -112,22 +111,20 @@ namespace VisualME7Logger.Session
             }
         }
 
-        public ME7LoggerSession(string ME7LoggerDirectory, string logFilePath, LoggerOptions options, string configFilePath)
+        public ME7LoggerSession(string logFilePath, LoggerOptions options, string configFilePath)
         {
             this.Status = Statuses.New;
             this.SessionType = SessionTypes.RealTime;
             this.FilePath = logFilePath;
             this.Log = new ME7LoggerLog(this, this.FilePath);
-            this.ME7LoggerDirectory = ME7LoggerDirectory;
             this.options = options;
             this.configFilePath = configFilePath;
         }
 
-        public ME7LoggerSession(string ME7LoggerDirectory, string filePath, SessionTypes sessionType = SessionTypes.LogFile, bool noWait=false)
+        public ME7LoggerSession(string filePath, SessionTypes sessionType = SessionTypes.LogFile, bool noWait=false)
         {
             this.Status = Statuses.New;
             this.SessionType = sessionType;
-            this.ME7LoggerDirectory = ME7LoggerDirectory;
             this.FilePath = filePath;
             if (this.SessionType == SessionTypes.LogFile)
             {
@@ -136,7 +133,7 @@ namespace VisualME7Logger.Session
             else if (this.SessionType == SessionTypes.SessionOutput)
             {
                 this.Log = new ME7LoggerLog(this);
-                this.options = new LoggerOptions("");
+                this.options = new LoggerOptions();
             }
             else
             {
@@ -179,28 +176,41 @@ namespace VisualME7Logger.Session
 
                 if (options.WriteOutputFile)
                 {
-                    outputWriter = new StreamWriter(Path.Combine(ME7LoggerDirectory, "VisualME7LoggerOutput.txt"), false);
+                    outputWriter = new StreamWriter(VisualME7Logger.Output.AppPaths.OutputDumpFile, false);
                     outputWriter.AutoFlush = true;
                 }
 
                 System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.Highest;
                 p = new Process();
+                VisualME7Logger.Output.LoggerTools tools = VisualME7Logger.Output.LoggerTools.Resolve(
+                    VisualME7Logger.Output.AppPaths.LoggerHome);
+                if (!tools.IsReady)
+                {
+                    throw new InvalidOperationException(tools.Error);
+                }
                 p.StartInfo = new ProcessStartInfo(
-                    Path.Combine(ME7LoggerDirectory, "bin", "ME7Logger.exe"),
+                    tools.LoggerExe,
                     string.Format("{0} \"{1}\"", options.ToString(configFilePath), configFilePath));
+                p.StartInfo.WorkingDirectory = tools.WorkingDirectory;
                 p.StartInfo.UseShellExecute = false;
-                p.StartInfo.CreateNoWindow = true;
+                // Windows SIGINT needs a console. CREATE_NO_WINDOW leaves none.
+                p.StartInfo.CreateNoWindow = !OperatingSystem.IsWindows();
+                p.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
                 p.StartInfo.RedirectStandardOutput = true;
                 p.StartInfo.RedirectStandardError = true;
                 p.StartInfo.RedirectStandardInput = true;
+                Encoding loggerEncoding = tools.Kind == VisualME7Logger.Output.LoggerKind.Modern ?
+                    Encoding.UTF8 : Encoding.Latin1;
+                p.StartInfo.StandardOutputEncoding = loggerEncoding;
+                p.StartInfo.StandardErrorEncoding = loggerEncoding;
 
                 p.EnableRaisingEvents = true;
                 p.Exited += p_Exited;
                 p.OutputDataReceived += p_OutputDataReceived;
-                p.ErrorDataReceived += p_ErrorDataReceived;
                 p.Start();
+                HideLoggerConsole(p);
                 p.BeginOutputReadLine();
-                p.BeginErrorReadLine();
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate { ReadStderr(p); });
             }
 
             if (this.SessionType == SessionTypes.SessionOutput)
@@ -293,24 +303,94 @@ namespace VisualME7Logger.Session
 
         void p_Exited(object sender, EventArgs e)
         {
-            this.ExitCode = p.ExitCode;
+            try
+            {
+                if (p != null)
+                {
+                    this.ExitCode = p.ExitCode;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
             this.Close();
         }
 
-        void p_ErrorDataReceived(object sender, DataReceivedEventArgs e)
+        void ReadStderr(Process proc)
+        {
+            try
+            {
+                StreamReader err = proc.StandardError;
+                char[] buf = new char[256];
+                StringBuilder line = new StringBuilder();
+                bool open = false, shown = false, cr = false;
+                Action show = delegate
+                {
+                    HandleStderr(line.ToString(), open, true, false, true);
+                    open = shown = true;
+                };
+                Action over = delegate
+                {
+                    if (line.Length > 0)
+                    {
+                        HandleStderr(line.ToString(), open, true, true, !shown);
+                    }
+                    line.Clear();
+                    open = true;
+                    shown = false;
+                };
+                Action commit = delegate
+                {
+                    HandleStderr(line.ToString(), open, false, true, !shown);
+                    line.Clear();
+                    open = shown = false;
+                };
+                int n;
+                while ((n = err.Read(buf, 0, buf.Length)) > 0)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        char c = buf[i];
+                        if (cr)
+                        {
+                            cr = false;
+                            if (c == '\n')
+                            {
+                                commit();
+                                continue;
+                            }
+                            over();
+                        }
+                        if (c == '\r') cr = true;
+                        else if (c == '\n') commit();
+                        else line.Append(c);
+                    }
+                    if (!cr && line.Length > 0) show();
+                }
+                if (cr) over();
+                if (line.Length > 0 || open) commit();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        void HandleStderr(string text, bool replace, bool keepOpen, bool record, bool ui)
         {
             lock (this)
             {
-                if (options.WriteOutputFile && outputWriter != null)
+                if (record)
                 {
-                    outputWriter.WriteLine("**error**{0}", e.Data);
+                    if (options.WriteOutputFile && outputWriter != null)
+                    {
+                        outputWriter.WriteLine("**error**{0}", text);
+                    }
+                    errorTextBuilder.AppendFormat("{0}{1}", errorTextBuilder.Length == 0 ? string.Empty : Environment.NewLine, text);
                 }
-
-                if (this.DataRead != null)
+                if (ui && this.DataRead != null)
                 {
-                    this.DataRead(e.Data, true);
+                    this.DataRead(text.TrimEnd(), true, replace, keepOpen);
                 }
-                errorTextBuilder.AppendFormat("{0}{1}", string.IsNullOrEmpty(ErrorText) ? string.Empty : Environment.NewLine, e.Data);
             }
         }
 
@@ -394,43 +474,239 @@ namespace VisualME7Logger.Session
 
         public void Close()
         {
+            Process procToStop = null;
             lock (this)
             {
-                if (this.Status != Statuses.Closed)
+                if (this.Status == Statuses.Closed)
+                {
+                    return;
+                }
+                if (this.Status != Statuses.Closing)
                 {
                     Status = Statuses.Closing;
-                    if (p != null)
+                    if (p != null && !HasExited(p))
                     {
-                        if (!p.HasExited)
-                        {
-                            p.Kill();
-                            //don't know how to send in control + c;
-                            //string end = "\x3";
-                            //p.StandardInput.WriteLine(end);
-                            //p.StandardInput.Close();
-                            return;
-                        }
-                        p.Close();
-                        p.Dispose();
+                        procToStop = p;
                     }
-
-                    this.Log.Close();
-
-                    if (this.outputWriter != null)
+                    else
                     {
-                        outputWriter.Close();
-                        outputWriter.Dispose();
-                        outputWriter = null;
+                        FinishClose();
+                        return;
                     }
-
-                    if (this.logWriter != null)
-                    {
-                        this.logWriter.Close();
-                        this.logWriter = null;
-                    }
-
-                    Status = Statuses.Closed;
                 }
+                else if (p == null || HasExited(p))
+                {
+                    FinishClose();
+                    return;
+                }
+                else
+                {
+                    return;
+                }
+            }
+            if (procToStop != null)
+            {
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    StopLoggerProcess(procToStop);
+                    lock (this)
+                    {
+                        FinishClose();
+                    }
+                });
+            }
+        }
+
+        void FinishClose()
+        {
+            if (this.Status == Statuses.Closed)
+            {
+                return;
+            }
+            if (p != null)
+            {
+                try
+                {
+                    p.Close();
+                    p.Dispose();
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                p = null;
+            }
+
+            if (this.Log != null)
+            {
+                this.Log.Close();
+            }
+
+            if (this.outputWriter != null)
+            {
+                outputWriter.Close();
+                outputWriter.Dispose();
+                outputWriter = null;
+            }
+
+            if (this.logWriter != null)
+            {
+                this.logWriter.Close();
+                this.logWriter = null;
+            }
+
+            Status = Statuses.Closed;
+        }
+
+        static bool HasExited(Process proc)
+        {
+            try
+            {
+                return proc.HasExited;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
+
+        const int StopWaitMs = 15000;
+        const int SigInt = 2;
+        const uint CtrlBreakEvent = 1;
+        const int SwHide = 0;
+
+        delegate bool ConsoleCtrlHandler(uint ctrlType);
+        static readonly ConsoleCtrlHandler IgnoreConsoleCtrl = ctrlType => true;
+        static readonly IntPtr IgnoreConsoleCtrlPtr = Marshal.GetFunctionPointerForDelegate(IgnoreConsoleCtrl);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool AttachConsole(uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool FreeConsole();
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetConsoleWindow();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GenerateConsoleCtrlEvent(uint dwCtrlEvent, uint dwProcessGroupId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetConsoleCtrlHandler(IntPtr handlerRoutine, bool add);
+
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("libc", SetLastError = true)]
+        static extern int kill(int pid, int sig);
+
+        static bool AttachLoggerConsole(uint pid)
+        {
+            if (GetConsoleWindow() != IntPtr.Zero)
+            {
+                FreeConsole();
+            }
+            return AttachConsole(pid);
+        }
+
+        static void HideLoggerConsole(Process proc)
+        {
+            if (!OperatingSystem.IsWindows() || proc == null)
+            {
+                return;
+            }
+            bool attached = false;
+            for (int i = 0; i < 20 && !attached; i++)
+            {
+                attached = AttachLoggerConsole((uint)proc.Id);
+                if (!attached)
+                {
+                    System.Threading.Thread.Sleep(25);
+                }
+            }
+            if (!attached)
+            {
+                return;
+            }
+            try
+            {
+                IntPtr hwnd = GetConsoleWindow();
+                if (hwnd != IntPtr.Zero)
+                {
+                    ShowWindow(hwnd, SwHide);
+                }
+            }
+            finally
+            {
+                FreeConsole();
+            }
+        }
+
+        static void StopLoggerProcess(Process proc)
+        {
+            if (!TrySendInterrupt(proc) || !WaitForLoggerExit(proc, StopWaitMs))
+            {
+                try
+                {
+                    if (!proc.HasExited)
+                    {
+                        proc.Kill();
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                WaitForLoggerExit(proc, StopWaitMs);
+            }
+        }
+
+        static bool TrySendInterrupt(Process proc)
+        {
+            try
+            {
+                if (proc.HasExited)
+                {
+                    return true;
+                }
+                if (OperatingSystem.IsWindows())
+                {
+                    return SendWindowsInterrupt(proc.Id);
+                }
+                return kill(proc.Id, SigInt) == 0;
+            }
+            catch (InvalidOperationException)
+            {
+                return proc.HasExited;
+            }
+        }
+
+        static bool SendWindowsInterrupt(int pid)
+        {
+            // CTRL_BREAK is the interrupt this start path delivers as SIGINT.
+            if (!AttachLoggerConsole((uint)pid))
+            {
+                return false;
+            }
+            try
+            {
+                SetConsoleCtrlHandler(IgnoreConsoleCtrlPtr, true);
+                return GenerateConsoleCtrlEvent(CtrlBreakEvent, 0);
+            }
+            finally
+            {
+                SetConsoleCtrlHandler(IgnoreConsoleCtrlPtr, false);
+                FreeConsole();
+            }
+        }
+
+        static bool WaitForLoggerExit(Process proc, int timeoutMs)
+        {
+            try
+            {
+                return proc.WaitForExit(timeoutMs);
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
             }
         }
 
@@ -663,8 +939,8 @@ namespace VisualME7Logger.Session
             if (_exp == null)
             {
                 _exp = new NCalc.Expression(this.Expression);
-                _exp.EvaluateParameter += delegate (string name, NCalc.ParameterArgs args)
-                {                   
+                _exp.EvaluateParameter += delegate (string name, NCalc.Handlers.ParameterEventArgs args)
+                {
                     if (!string.IsNullOrEmpty(name))
                     {
                         string[] names = name.Split(splitChar);
@@ -676,9 +952,8 @@ namespace VisualME7Logger.Session
                                 args.Result = var.Value;
                                 return;
                             }
-                        }                        
+                        }
                     }
-                    args.HasResult = false;
                 };
             }
             object obj = 0m;
@@ -967,13 +1242,13 @@ namespace VisualME7Logger.Session
 
         public bool TailLogFileWithVME7L { get; set; }
 
-        public LoggerOptions(string ME7LoggerDirectory)
+        public LoggerOptions()
         {
             ConnectionType = ConnectionTypes.Default;
             COMPort = "COM1";
             FTDIInfo = string.Empty;
             WriteLogToFile = true;
-            LogFile = System.IO.Path.Combine(ME7LoggerDirectory, "logs", "VisualME7Logger.csv");
+            LogFile = System.IO.Path.Combine(VisualME7Logger.Output.AppPaths.LogsDir, "VisualME7Logger.csv");
             UseDefaultLogFile = true;
             RealTimeOutput = true;
             BaudRate = 56000;
@@ -1100,7 +1375,7 @@ namespace VisualME7Logger.Session
 
         public LoggerOptions Clone()
         {
-            LoggerOptions clone = new LoggerOptions(string.Empty);
+            LoggerOptions clone = new LoggerOptions();
             clone.ConnectionType = this.ConnectionType;
             clone.COMPort = this.COMPort;
             clone.FTDIInfo = this.FTDIInfo;
@@ -1193,8 +1468,10 @@ namespace VisualME7Logger.Session
 
                 if (UseDefaultLogFile || string.IsNullOrEmpty(LogFile))
                 {
-                    sb.AppendFormat(" \"{0}_{1:yyyyMMdd_HHmmss}.csv\"",
-                        System.IO.Path.GetFileNameWithoutExtension(configFile), DateTime.Now);
+                    sb.AppendFormat(" \"{0}\"",
+                        System.IO.Path.Combine(VisualME7Logger.Output.AppPaths.LogsDir,
+                            string.Format("{0}_{1:yyyyMMdd_HHmmss}.csv",
+                                System.IO.Path.GetFileNameWithoutExtension(configFile), DateTime.Now)));
                 }
                 else
                 {
