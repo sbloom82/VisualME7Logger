@@ -6,7 +6,7 @@ namespace VisualME7Logger
 {
     static class Program
     {
-        public static bool DebugOutput;
+        public static bool DebugOutput = false;
 
         [STAThread]
         static void Main(string[] args)
