@@ -24,7 +24,7 @@ Features:
 - Fast Forward data from log file
 - Integration between chart and grid control
 
-COM and default USB logging work with me7-logger. Stop sends `SIGINT` and waits so the logger can end the session. `Process.Kill` runs only if that fails. The log window shows live logger stderr in Session Output. A lone `\r` status refresh rewrites that line in place, matching the CLI. Modern me7-logger stdout and stderr are read as UTF-8 so units such as `°C` stay intact. Known GUI gaps: FTDI flags `-f`/`-S`/`-D`/`-L` are rejected, and `Log started at:` uses the Windows locale date format.
+COM and default USB logging work with me7-logger. Stop sends `SIGINT` and waits so the logger can end the session. `Process.Kill` runs only if that fails. The log window shows live logger stderr in Session Output. A lone `\r` status refresh rewrites that line in place, matching the CLI. Modern me7-logger stdout and stderr are read as UTF-8 so units such as `°C` stay intact. `.ecu`, `.cfg`, and CSV are read as UTF-8 when the bytes are valid, otherwise Latin-1. `.cfg` is written as UTF-8. Known GUI gaps: FTDI flags `-f`/`-S`/`-D`/`-L` are rejected, and `Log started at:` uses the Windows locale date format.
 
 ![Measurements](docs/measurements.png)
 ![Options](docs/options.png)

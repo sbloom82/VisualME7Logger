@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.IO;
 using VisualME7Logger.Session;
 using VisualME7Logger.Common;
@@ -49,7 +48,7 @@ namespace VisualME7Logger.Log
             bool idinfostarted = false,
                 commInfoStarted = false,
                 variablesStarted = false;
-            using (StreamReader sr = new StreamReader(LogFilePath, Encoding.UTF8))
+            using (StreamReader sr = TextFile.OpenRead(LogFilePath))
             {
                 string line = null;
 
@@ -261,9 +260,8 @@ namespace VisualME7Logger.Log
                 }
             }
 
-            using (StreamReader sr = new StreamReader(
-                new FileStream(logFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
-                Encoding.UTF8))
+            using (StreamReader sr = TextFile.OpenRead(
+                new FileStream(logFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
             {
                 bool ready = false;
                 bool newVCDSReady = false;

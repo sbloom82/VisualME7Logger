@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using VisualME7Logger.Common;
 using System.IO;
 using System.Diagnostics;
@@ -35,43 +34,39 @@ namespace VisualME7Logger.Configuration
 
             try
             {
-                using (StreamReader sr = new StreamReader(this.FilePath, Encoding.Latin1))
+                foreach (string line in TextFile.ReadAllLines(this.FilePath))
                 {
-                    string line;
-                    while ((line = sr.ReadLine()) != null)
+                    if (VersionInfo == null && line == "[Version]")
                     {
-                        if (VersionInfo == null && line == "[Version]")
-                        {
-                            VersionInfo = new VersionInfo();
-                        }
-                        else if (VersionInfo != null && !VersionInfo.Complete)
-                        {
-                            VersionInfo.ReadLine(line);
-                        }
-                        else if (CommunicationInfo == null && line == "[Communication]")
-                        {
-                            CommunicationInfo = new CommunicationInfo();
-                        }
-                        else if (CommunicationInfo != null && !CommunicationInfo.Complete)
-                        {
-                            CommunicationInfo.ReadLine(line);
-                        }
-                        else if (IdentificationInfo == null && line == "[Identification]")
-                        {
-                            IdentificationInfo = new IdentificationInfo();
-                        }
-                        else if (IdentificationInfo != null && !IdentificationInfo.Complete)
-                        {
-                            IdentificationInfo.ReadLine(line);
-                        }
-                        else if (Measurements == null && line == "[Measurements]")
-                        {
-                            Measurements = new Measurements();
-                        }
-                        else if (Measurements != null && !Measurements.Complete)
-                        {
-                            Measurements.ReadLine(line);
-                        }
+                        VersionInfo = new VersionInfo();
+                    }
+                    else if (VersionInfo != null && !VersionInfo.Complete)
+                    {
+                        VersionInfo.ReadLine(line);
+                    }
+                    else if (CommunicationInfo == null && line == "[Communication]")
+                    {
+                        CommunicationInfo = new CommunicationInfo();
+                    }
+                    else if (CommunicationInfo != null && !CommunicationInfo.Complete)
+                    {
+                        CommunicationInfo.ReadLine(line);
+                    }
+                    else if (IdentificationInfo == null && line == "[Identification]")
+                    {
+                        IdentificationInfo = new IdentificationInfo();
+                    }
+                    else if (IdentificationInfo != null && !IdentificationInfo.Complete)
+                    {
+                        IdentificationInfo.ReadLine(line);
+                    }
+                    else if (Measurements == null && line == "[Measurements]")
+                    {
+                        Measurements = new Measurements();
+                    }
+                    else if (Measurements != null && !Measurements.Complete)
+                    {
+                        Measurements.ReadLine(line);
                     }
                 }
             }
@@ -97,7 +92,7 @@ namespace VisualME7Logger.Configuration
 
         public void UpdateCommunicationInfo(string connect, string communicate, string logSpeed)
         {
-            string text = File.ReadAllText(this.FilePath, Encoding.Latin1);
+            string text = TextFile.ReadAllText(this.FilePath);
             string newline = text.Contains("\r\n") ? "\r\n" : "\n";
             string[] lines = text.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
             bool inComm = false;
@@ -143,7 +138,7 @@ namespace VisualME7Logger.Configuration
                 throw new InvalidDataException("[Communication] settings failed to update properly in ecu file.");
             }
 
-            File.WriteAllText(this.FilePath, string.Join(newline, lines), Encoding.Latin1);
+            File.WriteAllText(this.FilePath, string.Join(newline, lines), TextFile.Utf8NoBom);
             this.CommunicationInfo.Connect = connect;
             this.CommunicationInfo.Communicate = communicate;
             this.CommunicationInfo.LogSpeed = logSpeed;
@@ -254,7 +249,7 @@ namespace VisualME7Logger.Configuration
 
         public void Write()
         {
-            using (StreamWriter writer = new StreamWriter(this.FilePath, false, Encoding.Latin1))
+            using (StreamWriter writer = new StreamWriter(this.FilePath, false, TextFile.Utf8NoBom))
             {
                 writer.WriteLine("ECUCharacteristics = {0}", ECUCharacteristics);
                 if (SamplesPerSecond > 0)
@@ -284,59 +279,56 @@ namespace VisualME7Logger.Configuration
             bool sawChannels = false;
             try
             {
-                using (StreamReader reader = new StreamReader(this.FilePath, Encoding.Latin1))
+                foreach (string raw in TextFile.ReadAllLines(this.FilePath))
                 {
-                    string line;
-                    while ((line = reader.ReadLine()) != null)
+                    string line = raw;
+                    if (string.IsNullOrWhiteSpace(line))
                     {
-                        if (string.IsNullOrWhiteSpace(line))
+                        continue;
+                    }
+                    line = line.Trim();
+                    if (line.StartsWith(";"))
+                    {
+                        continue;
+                    }
+                    if (line == "[LogVariables]")
+                    {
+                        logVariables = true;
+                        continue;
+                    }
+                    if (line.StartsWith("["))
+                    {
+                        logVariables = false;
+                        continue;
+                    }
+                    if (line.StartsWith("ECUCharacteristics"))
+                    {
+                        this.ECUCharacteristics = line.Split('=')[1].Trim();
+                        continue;
+                    }
+                    if (line.StartsWith("SamplesPerSecond"))
+                    {
+                        try
                         {
-                            continue;
+                            this.SamplesPerSecond = short.Parse(line.Split('=')[1].Trim());
                         }
-                        line = line.Trim();
-                        if (line.StartsWith(";"))
+                        catch { }
+                        continue;
+                    }
+                    if (line.StartsWith("@"))
+                    {
+                        string group = line.Substring(1).Trim();
+                        if (group.Length > 0 && !this.Groups.Contains(group))
                         {
-                            continue;
+                            this.Groups.Add(group);
                         }
-                        if (line == "[LogVariables]")
-                        {
-                            logVariables = true;
-                            continue;
-                        }
-                        if (line.StartsWith("["))
-                        {
-                            logVariables = false;
-                            continue;
-                        }
-                        if (line.StartsWith("ECUCharacteristics"))
-                        {
-                            this.ECUCharacteristics = line.Split('=')[1].Trim();
-                            continue;
-                        }
-                        if (line.StartsWith("SamplesPerSecond"))
-                        {
-                            try
-                            {
-                                this.SamplesPerSecond = short.Parse(line.Split('=')[1].Trim());
-                            }
-                            catch { }
-                            continue;
-                        }
-                        if (line.StartsWith("@"))
-                        {
-                            string group = line.Substring(1).Trim();
-                            if (group.Length > 0 && !this.Groups.Contains(group))
-                            {
-                                this.Groups.Add(group);
-                            }
-                            sawChannels = true;
-                            continue;
-                        }
-                        if (logVariables || line.IndexOf('=') < 0)
-                        {
-                            this.Measurements.ReadLine(line);
-                            sawChannels = true;
-                        }
+                        sawChannels = true;
+                        continue;
+                    }
+                    if (logVariables || line.IndexOf('=') < 0)
+                    {
+                        this.Measurements.ReadLine(line);
+                        sawChannels = true;
                     }
                 }
             }

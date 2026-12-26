@@ -232,7 +232,7 @@ namespace VisualME7Logger.Session
 
         private void OpenFromSessionOutput()
         {
-            using (StreamReader sr = new StreamReader(this.FilePath))
+            using (StreamReader sr = TextFile.OpenRead(this.FilePath))
             {
                 string line = null;
                 while ((line = sr.ReadLine()) != null)
